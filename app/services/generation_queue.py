@@ -5,7 +5,7 @@ from typing import List, Optional
 from uuid import UUID
 
 from fastapi import BackgroundTasks
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.core.config import settings
 from app.core.time import utcnow
@@ -19,6 +19,8 @@ logger = logging.getLogger(__name__)
 QUEUED_MESSAGE = "Queued"
 CLAIMED_MESSAGE = "Starting"
 RECOVERY_INTERVAL_SECONDS = 60.0
+HEARTBEAT_MAX_SECONDS = 30.0
+FINISHED_STATUSES = ("completed", "failed")
 
 
 class GenerationQueue:
@@ -28,11 +30,19 @@ class GenerationQueue:
     在同一事务内标记为运行中再执行。任务领取在多进程下是安全的，无需 Redis；
     但启动恢复与周期性 ``recover_stale`` 只依据 ``status`` 与 ``updated_at`` 判定超时，
     没有任务所有权或租约，不要在同一 API 实例内使用 ``uvicorn --workers N``。
+    worker 执行期间定期刷新 ``updated_at`` 作为心跳，所以 ``GENERATION_JOB_STALE_SECONDS``
+    衡量的是心跳中断的时长而不是步骤进展；没有心跳的任务才会被回收。
     """
 
-    def __init__(self, concurrency: int, poll_seconds: float) -> None:
+    def __init__(
+        self,
+        concurrency: int,
+        poll_seconds: float,
+        heartbeat_seconds: Optional[float] = None,
+    ) -> None:
         self.concurrency = concurrency
         self.poll_seconds = poll_seconds
+        self.heartbeat_seconds = heartbeat_seconds
         self._wakeup = asyncio.Event()
         self._workers: List[asyncio.Task] = []
         self._recovery: Optional[asyncio.Task] = None
@@ -107,7 +117,7 @@ class GenerationQueue:
         return job
 
     async def recover_stale(self, grace_seconds: float) -> int:
-        """把工作进程中断的任务重新入队，超过最大尝试次数后置为失败。"""
+        """把心跳中断（通常是工作进程崩溃）的任务重新入队，超过最大尝试次数后置为失败。"""
         cutoff = utcnow() - timedelta(seconds=grace_seconds)
         max_attempts = settings.generation_job_max_attempts
         requeued: List[GenerationJob] = []
@@ -174,13 +184,69 @@ class GenerationQueue:
                 await self._wait_for_work()
                 continue
             try:
-                await run_generation_job(job.id, job.kind)
+                await self._run_with_heartbeat(job)
             except asyncio.CancelledError:
                 raise
             except Exception:
                 logger.exception(
                     "generation_queue_job_crashed job_id=%s kind=%s", job.id, job.kind
                 )
+
+    async def _run_with_heartbeat(self, job: GenerationJob) -> None:
+        heartbeat = asyncio.ensure_future(self._heartbeat_loop(job.id))
+        try:
+            await run_generation_job(job.id, job.kind)
+        finally:
+            heartbeat.cancel()
+            await asyncio.gather(heartbeat, return_exceptions=True)
+
+    def _heartbeat_interval(self) -> float:
+        if self.heartbeat_seconds is not None:
+            return self.heartbeat_seconds
+        # Two missed beats must fit inside the stale window before recover_stale()
+        # may reclaim a job whose worker is still busy inside a long step.
+        return max(
+            1.0, min(HEARTBEAT_MAX_SECONDS, settings.generation_job_stale_seconds / 3)
+        )
+
+    async def _heartbeat_loop(self, job_id: UUID) -> None:
+        """执行期间定期刷新 updated_at；任务离开 running 后自行退出。"""
+        while True:
+            await asyncio.sleep(self._heartbeat_interval())
+            try:
+                status = await self._heartbeat(job_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.warning(
+                    "generation_job_heartbeat_failed job_id=%s", job_id, exc_info=True
+                )
+                continue
+            if status is None:
+                continue
+            if status not in FINISHED_STATUSES:
+                logger.warning(
+                    "generation_job_heartbeat_stopped job_id=%s status=%s",
+                    job_id,
+                    status,
+                )
+            return
+
+    async def _heartbeat(self, job_id: UUID) -> Optional[str]:
+        """刷新一次心跳；任务已不是 running 时返回它当前的状态（已删除则为 missing）。"""
+        async with AsyncSessionLocal() as db:
+            status = await db.scalar(
+                select(GenerationJob.status).where(GenerationJob.id == job_id)
+            )
+            if status != "running":
+                return status or "missing"
+            await db.execute(
+                update(GenerationJob)
+                .where(GenerationJob.id == job_id, GenerationJob.status == "running")
+                .values(updated_at=utcnow())
+            )
+            await db.commit()
+            return None
 
     async def _recovery_loop(self) -> None:
         while True:

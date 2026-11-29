@@ -375,9 +375,38 @@ async def test_qwen_uses_dashscope_environment_fallback(
     assert response.status_code == 200, response.text
     body = response.json()
     assert body["api_key_configured"] is True
-    assert body["api_key_hint"] == "****9876"
+    assert body["api_key_hint"] == "****"
     assert body["api_key_source"] == "environment"
+    assert "9876" not in response.text
     assert "qwen3.8-omni-flash" in body["default_models"]
+
+
+async def test_environment_key_hint_hides_last_four_in_listing(
+    client: AsyncClient, monkeypatch: Any
+) -> None:
+    headers, _ = await register_user(client, "env-hint@example.com")
+    monkeypatch.setattr(settings, "openai_api_key", "sk-operator-env-4242")
+    monkeypatch.setattr(settings, "deepseek_api_key", "")
+    await client.put(
+        f"{PROVIDER_PATH}/deepseek/config",
+        headers=headers,
+        json={"api_key": "sk-user-own-1111"},
+    )
+
+    response = await client.get(PROVIDER_PATH, headers=headers)
+
+    assert response.status_code == 200, response.text
+    # The operator key must not leak through any provider row, while the user's
+    # own stored key still gets its masked hint.
+    assert "4242" not in response.text
+    providers = {item["id"]: item for item in response.json()}
+    openai = providers["openai"]
+    assert openai["api_key_configured"] is True
+    assert openai["api_key_source"] == "environment"
+    assert openai["api_key_hint"] == "****"
+    deepseek = providers["deepseek"]
+    assert deepseek["api_key_source"] == "user"
+    assert deepseek["api_key_hint"] == "****1111"
 
 
 async def test_environment_key_is_not_sent_to_user_chosen_base_url(

@@ -1,6 +1,6 @@
 # TeachAI Agent API
 
-TeachAIAgent 的后端服务：把一份课程素材变成可播放、可互动、可导出的 AI 课堂。
+TeachAIAgent 的后端服务：把一份课程素材变成可播放、可互动、可导出的 AI 教学课堂。
 
 **演示站点**：[ai.offer.us.ci](https://ai.offer.us.ci) · **前端仓库**：[teachai-agent-web](https://github.com/JCXYOZH/teachai-agent-web) · **后端仓库**：[teachai-agent-api](https://github.com/JCXYOZH/teachai-agent-api)
 
@@ -207,7 +207,7 @@ Copy-Item .env.example .env
 
 - 大纲、课堂、旁白、配图、导出都先写 `generation_jobs`，再由同进程 worker 池认领（`app/services/generation_queue.py`）。
 - 认领语句为 `SELECT ... WHERE status='queued' ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED`，同一事务内置 `running`，多副本不会重复执行，也不需要 Redis。
-- 重启恢复：启动时把遗留 `running` 回队列并累加 `payload.attempts`，超过 `GENERATION_JOB_MAX_ATTEMPTS` 才置 `GENERATION_INTERRUPTED`；另有每 60 秒一次的 stale 扫描兜底。
+- 重启恢复：启动时把遗留 `running` 回队列并累加 `payload.attempts`，超过 `GENERATION_JOB_MAX_ATTEMPTS` 才置 `GENERATION_INTERRUPTED`；另有每 60 秒一次的 stale 扫描兜底（worker 每 30 秒心跳刷新 `updated_at`，阈值衡量的是心跳中断时长而非步骤耗时）。
 - 失败任务可通过 `POST /api/v1/generation/jobs/{id}/retry` 复制 payload 重新入队。
 - `GENERATION_QUEUE_ENABLED=false` 可退回 `BackgroundTasks`，仅用于单进程调试。
 

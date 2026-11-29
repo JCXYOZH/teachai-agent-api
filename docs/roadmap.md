@@ -21,7 +21,23 @@
 - 后端加固：Provider / 下载请求只连接 `url_guard` 校验过的 DNS 结果（`app/services/safe_http.py`，`httpcore==1.0.9`）；同一课程同类型只允许一个活动生成任务（partial unique index，迁移 `0017`）；源图按 `IMAGE_MAX_PIXELS` 在解码前拒绝。
 - 部署加固：生产 uvicorn 只监听 `127.0.0.1`，Nginx `location /` 补齐代理头，dev compose 覆盖 healthcheck 端口。
 
-回归基线：后端 `pytest` 291 passed（默认 `-n 4` 并行，约 3 分钟）、`ruff`/`mypy` 干净（须在 `.venv` 内运行，系统 Python 缺依赖会把 `storage.py` 的 `# type: ignore` 误报为 `unused-ignore`）；前端 `typecheck`/`lint` 通过、`vitest` 123 passed。任何新功能都必须在这条基线上不退化。
+阶段 4–5 加固（2026-11，已实现并测试）：
+
+- 4a（前端 `dbf3799`）：注册 / 登录冷却按绝对截止时间倒计时并监听 `visibilitychange`（后台标签页节流定时器不再走慢）；任务轮询把网络中断 / 5xx / 429 / 408 视为瞬时错误做指数退避（最多 3 次），401 / 404 等确定性错误立即失败；导出 / 旁白 / 配图用 `AbortController` 中止轮询，abort 后不再写入状态。
+- 4b（前端 `0913943`）：页面 CSP（`lib/security/content-security-policy.mjs`，保留 `unsafe-inline`，封死 `object-src` / `base-uri` / `frame-ancestors`）、对话框焦点陷阱、互动组件 sandbox 逃逸守卫。
+- 5（前端）：教师对话慢快照竞态——本地追加回复或清空线程后先 `cancelQueries` 再 `invalidateQueries`，并用 `dataUpdatedAt` 时间戳守卫拒绝旧快照覆盖。
+- 5（后端）：worker 心跳——执行期间每 `min(30, STALE/3)` 秒刷新 `updated_at`，任务离开 `running` 后自行退出，长任务不再被 stale 扫描误回收；环境变量提供的运营方密钥在 Provider 接口中只返回 `****`，不再下发末四位。
+- 两仓库停止跟踪 `.idea/`（后端 `a3789a4`、前端 `798bf1b`）。
+
+仅记录、不建议改动（评审记录项）：
+
+- `next.config.mjs` CSP：Next 13 无 nonce 需放开 inline script，收益有限；真正封死的是外链脚本与第三方域名的 img / media / connect 外传。再进一步需 nonce / `strict-dynamic` + middleware，不在本阶段范围。
+- 配图 Blob 每次 `SlideStage` 挂载都重新鉴权下载、无缓存（音频有缓存）。
+- 知识库 `listAssets` / `listCourses` 固定 `limit: 100` 无分页，UI 已有「共 M 份」提示，属功能缺口。
+- ID 插值 `encodeURIComponent` 使用不一致（ID 为服务端 UUID，无实际风险）。
+- Node 16.16 / Python 3.8.9 为环境约束，不升级。
+
+回归基线：后端 `pytest` 297 passed（默认 `-n 4` 并行，约 3 分钟）、`ruff`/`mypy` 干净（须在 `.venv` 内运行，系统 Python 缺依赖会把 `storage.py` 的 `# type: ignore` 误报为 `unused-ignore`）；前端 `typecheck`/`lint` 通过、`vitest` 144 passed。任何新功能都必须在这条基线上不退化。
 
 ## 待办
 

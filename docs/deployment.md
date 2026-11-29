@@ -307,6 +307,9 @@ sudo firewall-cmd --reload
   同一事务内置 `running`，因此多副本不会重复执行同一个任务，也无需 Redis。
 - 重启恢复：启动时把遗留 `running` 任务重新入队并给 `payload.attempts` 加一；只有超过
   `GENERATION_JOB_MAX_ATTEMPTS` 才置 `failed`（`GENERATION_INTERRUPTED`）。
+- 心跳：worker 执行期间每 `min(30, STALE/3)` 秒刷新一次 `updated_at`（下限 1 秒）；任务离开
+  `running` 后心跳自行退出，不会把已回收的任务刷回“新鲜”。因此 `GENERATION_JOB_STALE_SECONDS`
+  衡量的是心跳中断时长（通常是 worker 进程崩溃或事件循环被卡死），而不是单个生成步骤的耗时。
 - 崩溃兜底：每 60 秒扫描一次 `running` 且 `updated_at` 超过 `GENERATION_JOB_STALE_SECONDS` 的任务，
   回队列或按尝试次数置失败的终态。
 - 单副本（当前部署）：`GENERATION_JOB_STARTUP_GRACE_SECONDS=0`，重启后立即回收；多副本滚动重启时
@@ -319,7 +322,7 @@ sudo firewall-cmd --reload
 | `GENERATION_QUEUE_ENABLED` | `true` | 是否启用进程内队列 |
 | `GENERATION_WORKER_CONCURRENCY` | `1` | 并发任务数（1–8）；llama.cpp 单实例与图片供应商限流下不建议调高 |
 | `GENERATION_QUEUE_POLL_SECONDS` | `1` | 空闲时的轮询间隔（0.1–30） |
-| `GENERATION_JOB_STALE_SECONDS` | `1800` | `running` 任务判定为超时的秒数（60–86400） |
+| `GENERATION_JOB_STALE_SECONDS` | `1800` | `running` 任务心跳中断多久判定为超时的秒数（60–86400）；心跳间隔为 `min(30, 该值/3)` 秒 |
 | `GENERATION_JOB_STARTUP_GRACE_SECONDS` | `0` | 启动回收的宽限秒数（0–86400） |
 | `GENERATION_JOB_MAX_ATTEMPTS` | `2` | 单个任务最多执行次数（1–5） |
 

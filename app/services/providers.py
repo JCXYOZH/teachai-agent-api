@@ -80,6 +80,12 @@ def _hint_from_last4(last4: Optional[str]) -> Optional[str]:
     return f"****{last4}"
 
 
+def _environment_key_hint(secret: Optional[str]) -> Optional[str]:
+    # Environment keys belong to the operator rather than the requesting account,
+    # so not even the last four characters may reach the browser.
+    return "****" if secret else None
+
+
 def _qwen_tts_base_url(base_url: str) -> str:
     parsed = urlsplit(base_url)
     path = (parsed.path or '').rstrip('/')
@@ -534,6 +540,12 @@ class ProviderConfigService:
     ) -> ProviderView:
         resolved = self._resolve(spec, config)
         has_stored_key = bool(config is not None and config.encrypted_api_key)
+        if has_stored_key and config is not None:
+            api_key_hint = _hint_from_last4(config.api_key_last4)
+        elif resolved.api_key_source == "environment":
+            api_key_hint = _environment_key_hint(resolved.api_key)
+        else:
+            api_key_hint = _secret_hint(resolved.api_key)
         return ProviderView(
             id=spec.id,
             label=spec.label,
@@ -546,11 +558,7 @@ class ProviderConfigService:
             default_models=list(spec.default_models),
             configured=config is not None,
             api_key_configured=has_stored_key or resolved.api_key is not None,
-            api_key_hint=(
-                _hint_from_last4(config.api_key_last4)
-                if has_stored_key and config is not None
-                else _secret_hint(resolved.api_key)
-            ),
+            api_key_hint=api_key_hint,
             api_key_source=("user" if has_stored_key else resolved.api_key_source),  # type: ignore[arg-type]
             api_key_readable=not resolved.credential_unreadable,
             base_url=resolved.base_url,

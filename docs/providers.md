@@ -78,7 +78,7 @@ Qwen 的 TTS Base URL 留空时：Provider Base URL 仍是官方默认地址则�
 
 ## 安全约束
 
-- API Key 使用 Fernet 加密后保存到 PostgreSQL，接口只返回是否已配置和末四位掩码。
+- API Key 使用 Fernet 加密后保存到 PostgreSQL，接口只返回是否已配置和掩码：用户自存密钥返回 `****1234`；环境变量提供的运营方密钥只返回 `****`，末四位不下发。
 - `PROVIDER_KEY_ENCRYPTION_SECRET` 可单独设置；未设置时从 `JWT_SECRET` 派生。生产环境建议单独设置且不要轮换。
 - 自定义 Base URL 拒绝 URL 内嵌账号密码、查询参数、片段、私网/保留地址和重定向。
 - 本地 `localhost`/`127.0.0.1` 仅在开发/测试环境开放；`llama-local` 始终允许本地地址。
