@@ -289,17 +289,10 @@ docker build --network host -t teachai-agent-web:latest \
 
 ## 端口暴露
 
-公网入口只有 `frps` 的 80/443。后端 uvicorn 只监听 `127.0.0.1:65534`，仅本机 Nginx 可回源，其他机器无法直连，防火墙不需要为 65534 开洞。前端 49153 仍监听 `0.0.0.0`，仅供内网排障与调用；若不允许内网之外的机器直连前端，请在防火墙上限制来源：
+公网入口只有 `frps` 的 80/443。后端 uvicorn 只监听 `127.0.0.1:65534`，仅本机 Nginx 可回源，其他机器无法直连，防火墙不需要为 65534 开洞。前端 49153 保持监听 `0.0.0.0`，仅供内网排障与调用；若不允许内网之外的机器直连前端，请在防火墙上限制来源：
 
 ```bash
 sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.0.0.0/8" port port="49153" protocol="tcp" accept'
-sudo firewall-cmd --reload
-```
-
-早期版本曾为 65534 放行内网来源；后端改绑 `127.0.0.1` 后这条规则已无作用，可以按原文删除：
-
-```bash
-sudo firewall-cmd --permanent --remove-rich-rule='rule family="ipv4" source address="10.0.0.0/8" port port="65534" protocol="tcp" accept'
 sudo firewall-cmd --reload
 ```
 
