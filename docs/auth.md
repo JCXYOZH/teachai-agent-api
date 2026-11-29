@@ -137,7 +137,7 @@ POST <SPUG_URL>
 
 ### 发送限流（防刷）
 
-手机号与邮箱渠道在 60 秒重发冷却之外，各自有独立的三层滑动窗口限流（两渠道分别计数），命中任意一层返回 429，`details.retry_after` 为建议等待秒数：短信为 `SMS_SEND_RATE_LIMITED`，邮箱为 `EMAIL_SEND_RATE_LIMITED`。
+手机号与邮箱渠道在 60 秒重发冷却之外，各自有独立的三层滑动窗口限流（两渠道分别计数），命中任意一层返回 429，`details.retry_after` 为建议等待秒数：短信为 `SMS_SEND_RATE_LIMITED`，邮箱为 `EMAIL_SEND_RATE_LIMITED`。多层同时命中时按收件地址 → IP/分钟 → IP/小时的顺序返回第一层，`details.scope` 标明是哪一层：`target`（收件地址 / 小时）、`ip_minute`（IP / 分钟）、`ip_hour`（IP / 小时），前端据此给出不同提示。
 
 - 同一 IP：短信每分钟 `SMS_IP_LIMIT_PER_MINUTE`、每小时 `SMS_IP_LIMIT_PER_HOUR`；邮箱每分钟 `EMAIL_IP_LIMIT_PER_MINUTE`（默认 10）、每小时 `EMAIL_IP_LIMIT_PER_HOUR`（默认 60）。邮箱额度比短信宽松，因为学校或公司 NAT 下常有多人同时注册。
 - 同一收件地址：短信 `SMS_TARGET_LIMIT_PER_HOUR`，邮箱 `EMAIL_TARGET_LIMIT_PER_HOUR`（默认 5，与短信一致）。
@@ -159,8 +159,8 @@ POST <SPUG_URL>
 | 400 | `INVALID_VERIFICATION_CODE` | 验证码错误，`details.attempts_remaining` 为剩余次数 |
 | 429 | `VERIFICATION_ATTEMPTS_EXCEEDED` | 错误次数用尽 |
 | 429 | `VERIFICATION_RESEND_TOO_SOON` | 重发过于频繁，`details.retry_after` 为秒数 |
-| 429 | `EMAIL_SEND_RATE_LIMITED` | 邮件发送超过 IP/收件地址限额，`details.retry_after` 为秒数 |
-| 429 | `SMS_SEND_RATE_LIMITED` | 短信发送超过 IP/号码限额，`details.retry_after` 为秒数 |
+| 429 | `EMAIL_SEND_RATE_LIMITED` | 邮件发送超过 IP/收件地址限额，`details.retry_after` 为秒数，`details.scope` 为命中层级 |
+| 429 | `SMS_SEND_RATE_LIMITED` | 短信发送超过 IP/号码限额，`details.retry_after` 为秒数，`details.scope` 为命中层级 |
 | 503 | `EMAIL_DELIVERY_UNAVAILABLE` | 邮件服务未配置或发送失败 |
 | 503 | `SMS_DELIVERY_UNAVAILABLE` | 短信服务未配置或发送失败 |
 

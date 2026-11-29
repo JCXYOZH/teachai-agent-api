@@ -244,7 +244,11 @@ class AuthService:
     async def _enforce_send_limits(
         self, channel: str, target: str, ip_address: Optional[str]
     ) -> None:
-        """邮箱与短信共用同一组滑动窗口限流，两个渠道分别计数。"""
+        """邮箱与短信共用同一组滑动窗口限流，两个渠道分别计数。
+
+        依次检查收件地址 / 小时、IP / 分钟、IP / 小时三层窗口，命中即返回，
+        details.scope 标明是哪一层（target / ip_minute / ip_hour）。
+        """
         if channel == "email":
             target_limit = self.settings.email_target_limit_per_hour
             ip_minute_limit = self.settings.email_ip_limit_per_minute
@@ -266,12 +270,13 @@ class AuthService:
                 now - timedelta(hours=1),
                 target_limit,
                 3600,
+                "target",
             )
         ]
         if ip_address:
             ip_filter = and_(channel_filter, VerificationSendLog.ip_address == ip_address)
             rules.append(
-                (ip_filter, now - timedelta(minutes=1), ip_minute_limit, 60)
+                (ip_filter, now - timedelta(minutes=1), ip_minute_limit, 60, "ip_minute")
             )
             rules.append(
                 (
@@ -279,10 +284,11 @@ class AuthService:
                     now - timedelta(hours=1),
                     ip_hour_limit,
                     3600,
+                    "ip_hour",
                 )
             )
 
-        for condition, since, limit, window_seconds in rules:
+        for condition, since, limit, window_seconds, scope in rules:
             stamps = list(
                 (
                     await self.db.scalars(
@@ -308,7 +314,7 @@ class AuthService:
                     429,
                     error_code,
                     message,
-                    details={"retry_after": retry_after},
+                    details={"retry_after": retry_after, "scope": scope},
                 )
 
         self.db.add(

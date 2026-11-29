@@ -30,6 +30,7 @@ async def test_ip_minute_limit_blocks_the_next_email_request(
     error = blocked.json()["error"]
     assert error["code"] == "EMAIL_SEND_RATE_LIMITED"
     assert 1 <= error["details"]["retry_after"] <= 61
+    assert error["details"]["scope"] == "ip_minute"
     assert last_verification_code(EMAILS[2]) is None
 
 
@@ -49,6 +50,7 @@ async def test_ip_hour_limit_blocks_after_configured_budget(
     error = blocked.json()["error"]
     assert error["code"] == "EMAIL_SEND_RATE_LIMITED"
     assert error["details"]["retry_after"] > 60
+    assert error["details"]["scope"] == "ip_hour"
 
 
 async def test_target_hour_limit_applies_per_address_and_skips_logging(
@@ -65,6 +67,7 @@ async def test_target_hour_limit_applies_per_address_and_skips_logging(
     error = blocked.json()["error"]
     assert error["code"] == "EMAIL_SEND_RATE_LIMITED"
     assert error["details"]["retry_after"] > 60
+    assert error["details"]["scope"] == "target"
 
     async with AsyncSessionLocal() as session:
         rows = (await session.scalars(select(VerificationSendLog))).all()

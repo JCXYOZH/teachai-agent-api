@@ -17,11 +17,11 @@
 最近一轮评审（2026-11，已实现并测试）：外部贡献者 PR #2（12 项修复）已合并，随后在 master 上完成评审跟进与加固。
 
 - PR #2：取 `X-Forwarded-For` 最后一项防客户端 IP 伪造；运营商环境密钥只下发到可信 Host，不再随用户自填 Base URL 外泄；无 `Content-Length` 的上传直接 411；HTML 导出修正 `font-family` 引号并把 CSP 注入 `<head>`；跨源重定向时剥离 `Authorization`；质量重试失败保留首张图；批量重配图遵守 `IMAGE_MAX_PER_CLASSROOM`；回滚后不再读取已过期 ORM 属性；`target_id` 重复、`name_key` casefold 溢出改为 422，CSRF Token 非 ASCII 比较改为 403。
-- 评审跟进：邮箱验证码按 IP / 收件地址独立限流（`EMAIL_SEND_RATE_LIMITED`），前端对 429 做冷却倒计时；VLM 评分与大纲时长解析对非有限数值兜底。
+- 评审跟进：邮箱验证码按 IP / 收件地址独立限流（`EMAIL_SEND_RATE_LIMITED`），前端对 429 做冷却倒计时；限流响应附带 `details.scope`（`target` / `ip_minute` / `ip_hour`），前端按命中层级提示（撞 IP 小时上限时提示更换网络）；VLM 评分与大纲时长解析对非有限数值兜底。
 - 后端加固：Provider / 下载请求只连接 `url_guard` 校验过的 DNS 结果（`app/services/safe_http.py`，`httpcore==1.0.9`）；同一课程同类型只允许一个活动生成任务（partial unique index，迁移 `0017`）；源图按 `IMAGE_MAX_PIXELS` 在解码前拒绝。
 - 部署加固：生产 uvicorn 只监听 `127.0.0.1`，Nginx `location /` 补齐代理头，dev compose 覆盖 healthcheck 端口。
 
-回归基线：后端 `pytest` 291 passed（默认 `-n 4` 并行，约 3 分钟）、`ruff`/`mypy` 干净（须在 `.venv` 内运行，系统 Python 缺依赖会把 `storage.py` 的 `# type: ignore` 误报为 `unused-ignore`）；前端 `typecheck`/`lint` 通过、`vitest` 120 passed。任何新功能都必须在这条基线上不退化。
+回归基线：后端 `pytest` 291 passed（默认 `-n 4` 并行，约 3 分钟）、`ruff`/`mypy` 干净（须在 `.venv` 内运行，系统 Python 缺依赖会把 `storage.py` 的 `# type: ignore` 误报为 `unused-ignore`）；前端 `typecheck`/`lint` 通过、`vitest` 123 passed。任何新功能都必须在这条基线上不退化。
 
 ## 待办
 

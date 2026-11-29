@@ -26,6 +26,7 @@ async def test_ip_minute_limit_blocks_fourth_phone_request(client: AsyncClient) 
     error = blocked.json()["error"]
     assert error["code"] == "SMS_SEND_RATE_LIMITED"
     assert 1 <= error["details"]["retry_after"] <= 61
+    assert error["details"]["scope"] == "ip_minute"
     assert last_sms_code(PHONES[3]) is None
 
 
@@ -44,6 +45,7 @@ async def test_ip_hour_limit_blocks_after_configured_budget(
     assert blocked.status_code == 429
     assert blocked.json()["error"]["code"] == "SMS_SEND_RATE_LIMITED"
     assert blocked.json()["error"]["details"]["retry_after"] > 60
+    assert blocked.json()["error"]["details"]["scope"] == "ip_hour"
 
 
 async def test_target_hour_limit_applies_per_phone(
@@ -58,6 +60,7 @@ async def test_target_hour_limit_applies_per_phone(
 
     assert blocked.status_code == 429
     assert blocked.json()["error"]["code"] == "SMS_SEND_RATE_LIMITED"
+    assert blocked.json()["error"]["details"]["scope"] == "target"
 
 
 async def test_email_channel_is_not_subject_to_sms_limits(
