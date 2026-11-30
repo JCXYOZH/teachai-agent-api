@@ -14,3 +14,12 @@ docs
 deploy
 .idea
 .git
+
+# 镜像定义、编排文件与开发依赖不需要进入镜像
+Dockerfile
+.dockerignore
+docker-compose*.yml
+requirements-dev.txt
+.gitattributes
+.gitignore
+README.md
