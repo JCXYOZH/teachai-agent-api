@@ -27,7 +27,7 @@
 - 4b（前端 `0913943`）：页面 CSP（`lib/security/content-security-policy.mjs`，保留 `unsafe-inline`，封死 `object-src` / `base-uri` / `frame-ancestors`）、对话框焦点陷阱、互动组件 sandbox 逃逸守卫。
 - 5（前端）：教师对话慢快照竞态——本地追加回复或清空线程后先 `cancelQueries` 再 `invalidateQueries`，并用 `dataUpdatedAt` 时间戳守卫拒绝旧快照覆盖。
 - 5（后端）：worker 心跳——执行期间每 `min(30, STALE/3)` 秒刷新 `updated_at`，任务离开 `running` 后自行退出，长任务不再被 stale 扫描误回收；环境变量提供的运营方密钥在 Provider 接口中只返回 `****`，不再下发末四位。
-- 构建：后端 Dockerfile 的 `pip` 默认走阿里云 PyPI 镜像（`--build-arg PIP_INDEX_URL` 可覆盖），修掉服务器直连 PyPI 过慢导致的镜像构建失败；前端 Dockerfile 固定 `npm ci` 走 npmmirror（`--build-arg NPM_REGISTRY` 可覆盖），并把缓存挂载改到 `.npmrc` 实际使用的 `.npm-cache`，lockfile 变动时不再整包重下，同时降低 npm 并发、加重试以应对镜像源偶发挂起；两仓库 `.dockerignore` 排除截图、本地产物与编排文件，前端上下文从 5.7 MB 降到约 1 MB。
+- 构建：后端 Dockerfile 的 `pip` 默认走阿里云 PyPI 镜像（`--build-arg PIP_INDEX_URL` 可覆盖），修掉服务器直连 PyPI 过慢导致的镜像构建失败；前端 Dockerfile 的 `npm ci` 默认走腾讯镜像（lockfile 仍指向 npmmirror；生产服务器到 npmmirror 的大包链路挂起，腾讯镜像实测 5.6 MB/s），`--build-arg NPM_REGISTRY` 可换源，并把缓存挂载改到 `.npmrc` 实际使用的 `.npm-cache`，lockfile 变动时不再整包重下，同时降低 npm 并发、加重试以应对镜像源偶发挂起，`--build-arg NPM_REGISTRY` 可一键改写 lockfile 源地址切换镜像；两仓库 `.dockerignore` 排除截图、本地产物与编排文件，前端上下文从 5.7 MB 降到约 1 MB。
 - 两仓库停止跟踪 `.idea/`（后端 `a3789a4`、前端 `798bf1b`）。
 
 仅记录、不建议改动（评审记录项）：

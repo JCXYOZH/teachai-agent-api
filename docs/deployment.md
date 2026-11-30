@@ -294,7 +294,7 @@ docker build --network host --build-arg PIP_INDEX_URL=https://pypi.org/simple \
   -t teachai-agent-api:latest ./teachai-agent-api
 ```
 
-前端镜像的 `npm ci` 固定走 npmmirror（lockfile 的 `resolved` 本就指向 npmmirror，`--build-arg NPM_REGISTRY` 可覆盖），npm 缓存挂载在 `.npmrc` 指定的 `.npm-cache`，`package-lock.json` 变动时不会整包重下；国内链路下镜像源偶发挂起，`npm ci` 已降并发、加重试，失败后直接重跑即可续传。
+前端镜像的 `npm ci` 默认走腾讯镜像 `https://mirrors.cloud.tencent.com/npm`（lockfile 指向 npmmirror，但生产服务器到 npmmirror 的大包链路会挂起，腾讯镜像同一文件实测 5.6 MB/s），`--build-arg NPM_REGISTRY=<registry>` 可换源，已下载的包按内容哈希缓存、换源仍可复用；npm 缓存挂载在 `.npmrc` 指定的 `.npm-cache`，`package-lock.json` 变动时不会整包重下；`npm ci` 已降并发、加重试，失败后直接重跑即可续传。
 
 ## 端口暴露
 
