@@ -287,6 +287,15 @@ docker build --network host -t teachai-agent-web:latest \
   --build-arg NEXT_PUBLIC_API_BASE_URL=/api/v1 ./teachai-agent-web
 ```
 
+后端镜像的 `pip` 默认走阿里云 PyPI 镜像：国内服务器直连 PyPI 常常只有几十 KB/s，还会在几十秒后以 `No matching distribution found` 失败。要改走官方源：
+
+```bash
+docker build --network host --build-arg PIP_INDEX_URL=https://pypi.org/simple \
+  -t teachai-agent-api:latest ./teachai-agent-api
+```
+
+前端镜像的 `npm ci` 固定走 npmmirror（lockfile 的 `resolved` 本就指向 npmmirror，`--build-arg NPM_REGISTRY` 可覆盖），npm 缓存挂载在 `.npmrc` 指定的 `.npm-cache`，`package-lock.json` 变动时不会整包重下。
+
 ## 端口暴露
 
 公网入口只有 `frps` 的 80/443。后端 uvicorn 只监听 `127.0.0.1:65534`，仅本机 Nginx 可回源，其他机器无法直连，防火墙不需要为 65534 开洞。前端 49153 保持监听 `0.0.0.0`，仅供内网排障与调用；若不允许内网之外的机器直连前端，请在防火墙上限制来源：

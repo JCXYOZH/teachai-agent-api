@@ -27,6 +27,7 @@
 - 4b（前端 `0913943`）：页面 CSP（`lib/security/content-security-policy.mjs`，保留 `unsafe-inline`，封死 `object-src` / `base-uri` / `frame-ancestors`）、对话框焦点陷阱、互动组件 sandbox 逃逸守卫。
 - 5（前端）：教师对话慢快照竞态——本地追加回复或清空线程后先 `cancelQueries` 再 `invalidateQueries`，并用 `dataUpdatedAt` 时间戳守卫拒绝旧快照覆盖。
 - 5（后端）：worker 心跳——执行期间每 `min(30, STALE/3)` 秒刷新 `updated_at`，任务离开 `running` 后自行退出，长任务不再被 stale 扫描误回收；环境变量提供的运营方密钥在 Provider 接口中只返回 `****`，不再下发末四位。
+- 构建：后端 Dockerfile 的 `pip` 默认走阿里云 PyPI 镜像（`--build-arg PIP_INDEX_URL` 可覆盖），修掉服务器直连 PyPI 过慢导致的镜像构建失败；前端 Dockerfile 固定 `npm ci` 走 npmmirror（`--build-arg NPM_REGISTRY` 可覆盖），并把缓存挂载改到 `.npmrc` 实际使用的 `.npm-cache`，lockfile 变动时不再整包重下。
 - 两仓库停止跟踪 `.idea/`（后端 `a3789a4`、前端 `798bf1b`）。
 
 仅记录、不建议改动（评审记录项）：

@@ -13,8 +13,13 @@ WORKDIR /app
 RUN groupadd --gid 10001 app \
  && useradd --uid 10001 --gid 10001 --create-home --shell /usr/sbin/nologin app
 
+# 国内服务器直连 PyPI 只有几十 KB/s，甚至以 "No matching distribution found" 失败；
+# 默认走阿里云镜像，需要官方源时用 --build-arg PIP_INDEX_URL=https://pypi.org/simple 覆盖。
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+
 COPY requirements.txt ./
-RUN pip install --upgrade pip && pip install -r requirements.txt
+RUN PIP_INDEX_URL="${PIP_INDEX_URL}" pip install --upgrade pip \
+ && PIP_INDEX_URL="${PIP_INDEX_URL}" pip install -r requirements.txt
 
 COPY . .
 RUN chmod 0755 scripts/docker-entrypoint.sh \
