@@ -106,7 +106,7 @@ Copy-Item .env.example .env
 | PATCH/DELETE | `/api/v1/folders/{id}` | 文件夹更新与删除 |
 | GET/POST | `/api/v1/courses` | 课程列表与创建 |
 | GET/PATCH/DELETE | `/api/v1/courses/{id}` | 课程详情、更新与软删除 |
-| GET/POST | `/api/v1/assets` | 素材列表与上传解析 |
+| GET/POST | `/api/v1/assets` | 素材列表（`limit` 默认 50、上限 100，`offset` 翻页，返回 `total`）与上传解析 |
 | GET/PATCH/DELETE | `/api/v1/assets/{id}` | 素材详情、编辑与软删除 |
 | GET | `/api/v1/assets/{id}/download` | 鉴权下载原文件 |
 | GET | `/api/v1/search` | 课程与素材中文检索 |

@@ -130,7 +130,7 @@ Qwen 的 TTS Base URL 指向 DashScope 官方根地址时使用原生 `multimoda
 - 限制下载体积，使用 Pillow 完整解码，不能只相信供应商的 `Content-Type`。
 - 移除 EXIF 和其他元数据，等比缩放到最大 1600×900，转为 WebP（默认质量 82）。
 - 保存到 `ASSET_STORAGE_ROOT/{owner_id}/media/{media_id}/illustration.webp`，元数据写入 `media_assets`。
-- 供应商临时 URL 不落库，浏览器只通过鉴权 `/api/v1/media/{id}/content` 读取。
+- 供应商临时 URL 不落库，浏览器只通过鉴权 `/api/v1/media/{id}/content` 读取。重生成配图时 `media_id` 保持不变、`sha256` 与 `updatedAt` 更新，前端据此在课堂级按 `media_id + sha256` 缓存对象 URL，sha256 变化后才会重新下载。
 
 成功后 `content.illustration` 写回场景：
 

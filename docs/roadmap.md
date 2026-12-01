@@ -30,15 +30,18 @@
 - 构建：后端 Dockerfile 的 `pip` 默认走阿里云 PyPI 镜像（`--build-arg PIP_INDEX_URL` 可覆盖），修掉服务器直连 PyPI 过慢导致的镜像构建失败；前端 Dockerfile 的 `npm ci` 默认走腾讯镜像（lockfile 仍指向 npmmirror；生产服务器到 npmmirror 的大包链路挂起，腾讯镜像实测 5.6 MB/s），`--build-arg NPM_REGISTRY` 可换源，并把缓存挂载改到 `.npmrc` 实际使用的 `.npm-cache`，lockfile 变动时不再整包重下，同时降低 npm 并发、加重试以应对镜像源偶发挂起，`--build-arg NPM_REGISTRY` 可一键改写 lockfile 源地址切换镜像；两仓库 `.dockerignore` 排除截图、本地产物与编排文件，前端上下文从 5.7 MB 降到约 1 MB。
 - 两仓库停止跟踪 `.idea/`（后端 `a3789a4`、前端 `798bf1b`）。
 
+阶段 6 体验优化（2026-12，已实现并测试，前端 `b5facb4`）：
+
+- 配图对象 URL 课堂级缓存（`lib/hooks/use-media-object-url-cache.ts`）：按 `mediaId + sha256|updatedAt` 缓存，切换场景或刷新课堂数据不再重下载；同键并发合并为一次下载；重生成后 sha256 变化即重新下载并释放旧 URL；离开课堂统一 revoke，卸载后才返回的下载直接丢弃、不创建 URL。音频缓存并入同一 hook（仍由旁白重生成的 `clearAudioCache` 清理）。
+- 素材书架分页：`listAssets` 改为 `useInfiniteQuery`，每页 100 条（后端上限）按 `offset` 翻页并按 id 去重；底部「加载更多 / 加载中 / 重试」三态，只有首屏失败才整体报错。react-query v4 的 `observer.fetch` 默认 `cancelRefetch`，同一 tick 连点两次会取消再发，用 ref 守卫。
+- API 路径参数统一经 `apiPath()` 逐段百分号编码（原先只有 `providers.ts` 编码），`lib/api/*.ts` 全部一致。
+
 仅记录、不建议改动（评审记录项）：
 
-- `next.config.mjs` CSP：Next 13 无 nonce 需放开 inline script，收益有限；真正封死的是外链脚本与第三方域名的 img / media / connect 外传。再进一步需 nonce / `strict-dynamic` + middleware，不在本阶段范围。
-- 配图 Blob 每次 `SlideStage` 挂载都重新鉴权下载、无缓存（音频有缓存）。
-- 知识库 `listAssets` / `listCourses` 固定 `limit: 100` 无分页，UI 已有「共 M 份」提示，属功能缺口。
-- ID 插值 `encodeURIComponent` 使用不一致（ID 为服务端 UUID，无实际风险）。
+- `next.config.mjs` CSP：Next 13 无 nonce 需放开 inline script，收益有限；真正封死的是外链脚本与第三方域名的 img / media / connect 外传。再进一步需 nonce / `strict-dynamic` + middleware，不值得做。
 - Node 16.16 / Python 3.8.9 为环境约束，不升级。
 
-回归基线：后端 `pytest` 297 passed（默认 `-n 4` 并行，约 3 分钟）、`ruff`/`mypy` 干净（须在 `.venv` 内运行，系统 Python 缺依赖会把 `storage.py` 的 `# type: ignore` 误报为 `unused-ignore`）；前端 `typecheck`/`lint` 通过、`vitest` 144 passed。任何新功能都必须在这条基线上不退化。
+回归基线：后端 `pytest` 297 passed（默认 `-n 4` 并行，约 3 分钟）、`ruff`/`mypy` 干净（须在 `.venv` 内运行，系统 Python 缺依赖会把 `storage.py` 的 `# type: ignore` 误报为 `unused-ignore`）；前端 `typecheck`/`lint` 通过、`vitest` 159 passed。任何新功能都必须在这条基线上不退化。
 
 ## 待办
 
