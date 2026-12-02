@@ -90,6 +90,8 @@ Copy-Item .env.example .env
 
 `/docs` 使用自托管的 Swagger UI，不依赖 jsDelivr 等外部 CDN。静态资源位于 `app/static/swagger-ui`，来自 `swagger-ui-dist@5.17.14`。
 
+生产环境（`APP_ENV=production`）默认关闭 `/docs`、`/api/v1/openapi.json` 与 `/static/swagger-ui`，统一返回 404；开发与测试环境默认开启。需要临时排查线上时设置 `API_DOCS_ENABLED=true`，并先在 Nginx 对 `/docs/` 与 `/api/v1/openapi.json` 加内网白名单，用完即关。
+
 ## API 一览
 
 | 方法 | 路径 | 说明 |

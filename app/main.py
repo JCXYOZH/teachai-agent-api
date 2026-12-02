@@ -96,6 +96,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app() -> FastAPI:
     configure_logging(settings.log_level)
     metrics.configure(settings.metrics_snapshot_seconds)
+    docs_enabled = settings.docs_enabled
     openapi_url = f"{settings.api_v1_prefix}/openapi.json"
     app = FastAPI(
         title=settings.app_name,
@@ -104,10 +105,11 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         docs_url=None,
         redoc_url=None,
-        openapi_url=openapi_url,
+        openapi_url=openapi_url if docs_enabled else None,
     )
 
-    app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+    if docs_enabled:
+        app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
     app.add_middleware(ServerErrorShieldMiddleware)
     app.add_middleware(UploadSizeGuardMiddleware, settings=settings)
@@ -129,12 +131,14 @@ def create_app() -> FastAPI:
 
     install_error_handlers(app)
 
-    @app.get("/docs", include_in_schema=False)
-    async def offline_swagger_ui() -> HTMLResponse:
-        return swagger_ui_html(
-            openapi_url=openapi_url,
-            title=f"{settings.app_name} - API docs",
-        )
+    if docs_enabled:
+
+        @app.get("/docs", include_in_schema=False)
+        async def offline_swagger_ui() -> HTMLResponse:
+            return swagger_ui_html(
+                openapi_url=openapi_url,
+                title=f"{settings.app_name} - API docs",
+            )
 
     if settings.app_env != "production":
 

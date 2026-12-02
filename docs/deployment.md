@@ -24,7 +24,7 @@
                     ▼
               Nginx (443, ai.offer.us.ci)       （node2，TLS 终结）
                     ├── /             → 127.0.0.1:49153  teachai-agent-web (Next.js standalone)
-                    └── /api/ /docs/ /static/ → 127.0.0.1:65534  teachai-agent-api (FastAPI)
+                    └── /api/ → 127.0.0.1:65534  teachai-agent-api (FastAPI)
                                              │
                                              ├── PostgreSQL 16   127.0.0.1:5432 (宿主机)
                                              ├── /data/TeachAIAgent (bind mount)
@@ -235,6 +235,7 @@ sudo /usr/local/nginx/sbin/nginx -s reload     # 首次启动用：sudo /usr/loc
 - 素材上传走 `location = /api/v1/assets`：`proxy_request_buffering off` 让 Nginx 边收边转给 API，`client_body_timeout` 提到 300s；`client_max_body_size`（64m）必须大于 `ASSET_MAX_BYTES`（50 MB），否则 Nginx 会先用自己的 413。
 
 - `proxy_set_header` 不跨层级继承：某个 `location` 只要自己定义了任意一条（例如 `location /` 的 Upgrade/Connection），就不会再继承 server 层的公共头，必须在该块内把 Host / X-Real-IP / X-Forwarded-* 全部重复一遍。以后在任何 `location` 里新增 `proxy_set_header` 都要遵守这一点。
+- 生产不开放接口文档：`APP_ENV=production` 时后端对 `/docs`、`/api/v1/openapi.json`、`/static/swagger-ui` 一律返回 404，站点配置里的 `location /docs/`、`location /static/` 可以删除；确需临时排查时，先给这两个路径加 `allow <内网段>; deny all;`，再给 API 容器设置 `API_DOCS_ENABLED=true` 重建，用完即关。
 
 ## 环境避坑：容器网络 DNS
 
@@ -347,7 +348,7 @@ Pollinations 免费层默认按 `IMAGE_POLLINATIONS_MIN_INTERVAL_SECONDS`（默�
 2. `curl -fsS https://ai.offer.us.ci/api/v1/health/ready` 返回数据库与存储均为 `ok`。
 3. 浏览器登录后刷新页面仍保持会话（验证 refresh cookie 的 `Secure` + `Path`）。
 4. 上传一个 20 MB 以上的 PDF，确认不返回 413。
-5. 打开 `https://ai.offer.us.ci/docs` 能加载本地 Swagger UI，控制台无资源加载失败。
+5. `curl -s -o /dev/null -w '%{http_code}' https://ai.offer.us.ci/docs` 与 `/api/v1/openapi.json` 均返回 404：生产不开放接口文档。
 6. 触发一次大纲生成与课堂生成，确认轮询进度正常、无 401/500。
 7. 生成一张配图并导出 PPTX，确认文件落在 `/data/TeachAIAgent` 且属主为 10001。
 8. `curl -I http://ai.offer.us.ci/api/v1/health` 返回 301 到 https，说明 80 透传与站点跳转都生效。

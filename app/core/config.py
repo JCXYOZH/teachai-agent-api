@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     app_env: str = "development"
     api_v1_prefix: str = "/api/v1"
+    # None follows APP_ENV: Swagger UI / OpenAPI schema stay off in production.
+    api_docs_enabled: Optional[bool] = None
 
     database_url: str = (
         "postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/teachai_agent"
@@ -140,6 +142,17 @@ class Settings(BaseSettings):
     email_ip_limit_per_minute: int = 10
     email_ip_limit_per_hour: int = 60
     email_target_limit_per_hour: int = 5
+
+    @property
+    def docs_enabled(self) -> bool:
+        """Serve Swagger UI and the OpenAPI schema?
+
+        Off in production unless ``API_DOCS_ENABLED`` opts in explicitly (pair that
+        with an Nginx allow list); on everywhere else unless it opts out.
+        """
+        if self.api_docs_enabled is not None:
+            return self.api_docs_enabled
+        return self.app_env != "production"
 
     @model_validator(mode="after")
     def validate_security_config(self) -> "Settings":

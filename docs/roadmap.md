@@ -36,12 +36,14 @@
 - 素材书架分页：`listAssets` 改为 `useInfiniteQuery`，每页 100 条（后端上限）按 `offset` 翻页并按 id 去重；底部「加载更多 / 加载中 / 重试」三态，只有首屏失败才整体报错。react-query v4 的 `observer.fetch` 默认 `cancelRefetch`，同一 tick 连点两次会取消再发，用 ref 守卫。
 - API 路径参数统一经 `apiPath()` 逐段百分号编码（原先只有 `providers.ts` 编码），`lib/api/*.ts` 全部一致。
 
+生产加固（2026-12，已实现并测试）：`/docs`、`/api/v1/openapi.json` 与 `/static/swagger-ui` 在 `APP_ENV=production` 下默认 404；`API_DOCS_ENABLED` 可显式开关，开发 / 测试环境默认仍开启；部署验收项为确认 404，Nginx 的 `/docs/`、`/static/` 转发可删除。
+
 仅记录、不建议改动（评审记录项）：
 
 - `next.config.mjs` CSP：Next 13 无 nonce 需放开 inline script，收益有限；真正封死的是外链脚本与第三方域名的 img / media / connect 外传。再进一步需 nonce / `strict-dynamic` + middleware，不值得做。
 - Node 16.16 / Python 3.8.9 为环境约束，不升级。
 
-回归基线：后端 `pytest` 297 passed（默认 `-n 4` 并行，约 3 分钟）、`ruff`/`mypy` 干净（须在 `.venv` 内运行，系统 Python 缺依赖会把 `storage.py` 的 `# type: ignore` 误报为 `unused-ignore`）；前端 `typecheck`/`lint` 通过、`vitest` 159 passed。任何新功能都必须在这条基线上不退化。
+回归基线：后端 `pytest` 301 passed（默认 `-n 4` 并行，约 3 分钟）、`ruff`/`mypy` 干净（须在 `.venv` 内运行，系统 Python 缺依赖会把 `storage.py` 的 `# type: ignore` 误报为 `unused-ignore`）；前端 `typecheck`/`lint` 通过、`vitest` 159 passed。任何新功能都必须在这条基线上不退化。
 
 ## 待办
 
