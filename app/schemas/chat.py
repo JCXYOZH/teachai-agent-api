@@ -41,6 +41,7 @@ class ChatMessageView(BaseModel):
     id: UUID
     role: ChatRole
     content: str
+    audio_media_id: Optional[UUID] = None
     stage_id: Optional[UUID]
     stage_title: Optional[str]
     stage_index: Optional[int]
@@ -49,6 +50,18 @@ class ChatMessageView(BaseModel):
     provider_id: Optional[str]
     model_name: Optional[str]
     created_at: datetime
+
+
+class ChatMessageAudioView(BaseModel):
+    message_id: UUID
+    media_id: UUID
+    content_url: str
+    format: str
+    mime_type: str
+    size_bytes: int
+    duration_ms: Optional[int]
+    voice: str
+    created: bool
 
 
 class ChatThreadView(BaseModel):

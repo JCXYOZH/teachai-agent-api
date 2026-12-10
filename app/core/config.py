@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional, Set
+from urllib.parse import urlsplit
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -51,6 +52,9 @@ class Settings(BaseSettings):
     asset_max_bytes: int = 50 * 1024 * 1024
     asset_max_extracted_chars: int = 2_000_000
     asset_parse_timeout_seconds: float = 60.0
+    ocr_enabled: bool = True
+    ocr_base_url: str = "http://127.0.0.1:8001"
+    ocr_timeout_seconds: float = 120.0
 
     llama_base_url: str = "http://127.0.0.1:65535/v1"
     llama_api_key: str = ""
@@ -226,6 +230,12 @@ class Settings(BaseSettings):
             )
         if self.asset_parse_timeout_seconds < 1 or self.asset_parse_timeout_seconds > 600:
             raise ValueError("ASSET_PARSE_TIMEOUT_SECONDS must be between 1 and 600")
+        if self.ocr_enabled:
+            parsed_ocr_url = urlsplit(self.ocr_base_url.strip())
+            if parsed_ocr_url.scheme not in {"http", "https"} or not parsed_ocr_url.netloc:
+                raise ValueError("OCR_BASE_URL must be an absolute HTTP(S) URL")
+        if self.ocr_timeout_seconds < 1 or self.ocr_timeout_seconds > 600:
+            raise ValueError("OCR_TIMEOUT_SECONDS must be between 1 and 600")
         if self.provider_test_timeout_seconds < 1 or self.provider_test_timeout_seconds > 120:
             raise ValueError("PROVIDER_TEST_TIMEOUT_SECONDS must be between 1 and 120")
         if (

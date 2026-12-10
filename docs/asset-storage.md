@@ -45,9 +45,21 @@
 - 写入先落临时文件，校验通过后原子 rename，避免留下半截文件。
 - 删除是数据库层软删除，误删课程不会立刻销毁原始素材。
 - 上传限制：体积上限（`ASSET_MAX_BYTES`，默认 50 MB）、扩展名白名单、PDF 头签名、Office 压缩包结构、加密文档检测、解析超时（`ASSET_PARSE_TIMEOUT_SECONDS`）。
-- 解析粒度：PDF 按页切分；DOCX 取段落与表格；PPTX 取幻灯片与备注；文本文件按行切段。
+- 图片支持 `.png`、`.jpg`、`.jpeg`、`.webp`；服务端用 Pillow 校验真实格式、完整性和 `IMAGE_MAX_PIXELS` 像素上限。
+- 解析粒度：PDF 按页切分；DOCX 取段落与表格；PPTX 取幻灯片与备注；文本文件按行切段；图片按 OCR 文本行切段。
 - 文本编码支持 UTF-8、GB18030 与带 BOM 的 UTF-16。
 - 中文检索用 PostgreSQL `ILIKE` 与 `strpos`；`pg_trgm` 可选，**不使用 `pgvector`**。
+
+## 图片 OCR
+
+图片上传后由独立 PaddleOCR 3.x 服务识别，后端通过 HTTP 调用，不把 Paddle 依赖装进 Python 3.8 API 进程。
+
+- 接口：`POST {OCR_BASE_URL}/ocr`，multipart 字段 `file`；文件名始终带 `.png`、`.jpg`、`.jpeg` 或 `.webp` 扩展名。
+- 返回：`{"lines": [{"text": "...", "confidence": 0.98, "box": [[x,y], ...]}]}`。
+- OCR 文本写入 `asset_extractions.text_content`，每行写入 `sections`，定位类型为 `image`，并保留置信度与坐标。
+- 有文本时状态为 `ready`；没有识别到文本时为 `empty`；服务不可用、超时或响应异常时上传失败，不留下素材记录或文件。
+- OCR 同步等待，默认超时 `OCR_TIMEOUT_SECONDS=120`；关闭开关使用 `OCR_ENABLED=false`。CPU 推理默认关闭 oneDNN（`OCR_ENABLE_MKLDNN=0`），规避 Paddle 3.3.1 的 PIR/oneDNN 兼容问题。
+- 图片识别结果直接进入现有素材搜索、课程材料和教师对话材料链路，不需要额外向量库。
 
 ## 文件删除
 

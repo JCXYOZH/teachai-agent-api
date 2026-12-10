@@ -4,9 +4,14 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      OCR_ENABLED: "true"
+      OCR_BASE_URL: "http://ocr:8001"
     ports:
       - "127.0.0.1:8000:8000"
     command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+    depends_on:
+      - ocr
     # 镜像内 HEALTHCHECK 固定探测 65534，而 dev 跑在 8000；不覆盖的话容器永远 unhealthy。
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; raise SystemExit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3).getcode() == 200 else 1)"]
@@ -14,3 +19,32 @@ services:
       timeout: 5s
       start_period: 40s
       retries: 3
+
+  ocr:
+    build:
+      context: ./ocr_service
+      dockerfile: Dockerfile
+    image: teachai-agent-ocr:latest
+    restart: unless-stopped
+    environment:
+      OCR_WARMUP: "1"
+      OCR_LANG: "ch"
+      OCR_VERSION: "PP-OCRv5"
+      OCR_ENABLE_MKLDNN: "0"
+      OCR_MAX_PIXELS: "25000000"
+      OMP_NUM_THREADS: "2"
+    ports:
+      - "127.0.0.1:8001:8001"
+    volumes:
+      - ocr_models:/home/ocr/.paddlex
+    shm_size: "1gb"
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  ocr_models:

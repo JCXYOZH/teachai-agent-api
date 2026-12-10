@@ -17,6 +17,9 @@ services:
       APP_ENV: production
       WAIT_FOR_DATABASE: "1"
       RUN_MIGRATIONS: "1"
+      OCR_ENABLED: "true"
+      OCR_BASE_URL: "http://47.120.68.25:8001"
+      OCR_TIMEOUT_SECONDS: "120"
     network_mode: host
     command:
       - uvicorn

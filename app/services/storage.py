@@ -13,6 +13,13 @@ from starlette.concurrency import run_in_threadpool
 from app.core.config import Settings
 from app.core.errors import AppError
 
+IMAGE_FILE_TYPES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
+
 ALLOWED_FILE_TYPES = {
     ".pdf": "application/pdf",
     ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -20,6 +27,7 @@ ALLOWED_FILE_TYPES = {
     ".md": "text/markdown",
     ".markdown": "text/markdown",
     ".txt": "text/plain",
+    **IMAGE_FILE_TYPES,
 }
 
 
@@ -67,7 +75,7 @@ class LocalAssetStorage:
             raise AppError(
                 415,
                 "UNSUPPORTED_FILE_TYPE",
-                "Only PDF, DOCX, PPTX, Markdown and TXT files are supported",
+                "Only PDF, DOCX, PPTX, Markdown, TXT and common image files are supported",
             )
 
         self.ensure_root()

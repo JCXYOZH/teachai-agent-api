@@ -69,7 +69,12 @@ class CourseChatMessage(Base):
             "stage_index IS NULL OR stage_index >= 1",
             name="course_chat_message_stage_index",
         ),
+        CheckConstraint(
+            "audio_media_id IS NULL OR role = 'assistant'",
+            name="course_chat_message_audio_role",
+        ),
         Index("ix_course_chat_messages_session_created", "session_id", "created_at"),
+        Index("ix_course_chat_messages_audio_media_id", "audio_media_id"),
         Index("ix_course_chat_messages_owner_created", "owner_id", "created_at"),
     )
 
@@ -88,6 +93,11 @@ class CourseChatMessage(Base):
     )
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    audio_media_id: Mapped[Optional[UUID]] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("media_assets.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     stage_id: Mapped[Optional[UUID]] = mapped_column(
         PGUUID(as_uuid=True),
         ForeignKey("course_stages.id", ondelete="SET NULL"),

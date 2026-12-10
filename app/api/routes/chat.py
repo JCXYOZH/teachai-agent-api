@@ -11,8 +11,14 @@ from app.api.deps import get_current_user
 from app.core.config import settings
 from app.db.session import get_db
 from app.models.user import User
-from app.schemas.chat import ChatMessageRequest, ChatReplyView, ChatThreadView
+from app.schemas.chat import (
+    ChatMessageAudioView,
+    ChatMessageRequest,
+    ChatReplyView,
+    ChatThreadView,
+)
 from app.services.chat import ChatService
+from app.services.chat_audio import ChatAudioService
 
 router = APIRouter(prefix="/courses", tags=["chat"])
 
@@ -21,6 +27,12 @@ SSE_KEEPALIVE_SECONDS = 15.0
 
 def get_chat_service(db: AsyncSession = Depends(get_db)) -> ChatService:
     return ChatService(db, settings)
+
+
+def get_chat_audio_service(
+    db: AsyncSession = Depends(get_db),
+) -> ChatAudioService:
+    return ChatAudioService(db, settings)
 
 
 @router.get("/{course_id}/chat", response_model=ChatThreadView)
@@ -59,6 +71,19 @@ async def stream_course_chat_message(
             "X-Accel-Buffering": "no",
         },
     )
+
+
+@router.post(
+    "/{course_id}/chat/messages/{message_id}/audio",
+    response_model=ChatMessageAudioView,
+)
+async def create_chat_message_audio(
+    course_id: UUID,
+    message_id: UUID,
+    current_user: User = Depends(get_current_user),
+    service: ChatAudioService = Depends(get_chat_audio_service),
+) -> ChatMessageAudioView:
+    return await service.get_or_create(current_user, course_id, message_id)
 
 
 @router.delete("/{course_id}/chat", status_code=status.HTTP_204_NO_CONTENT)

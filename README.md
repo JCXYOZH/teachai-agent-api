@@ -15,13 +15,13 @@ TeachAIAgent 是面向教师与自学者的 AI 备课与授课工作台。用户
 | 模块 | 能力 |
 | --- | --- |
 | 认证 | 手机号或邮箱验证码注册、密码登录、access + refresh 双令牌、CSRF 双提交、按用户隔离 |
-| 素材库 | 文件夹与课程管理、PDF/DOCX/PPTX/Markdown/TXT 上传解析、中文检索、鉴权下载、软删除 |
+| 素材库 | 文件夹与课程管理、PDF/DOCX/PPTX/Markdown/TXT/图片上传解析、PaddleOCR 图片识别、中文检索、鉴权下载、软删除 |
 | 模型配置 | 按用户保存各 Provider 的 Base URL / Key / 默认模型，真实连接测试，Key 加密落库且只写不读 |
 | 大纲 | 版本化大纲生成、手工编辑、素材截断、JSON 宽容解析与失败重试 |
 | 课堂 | 基于大纲生成课堂 DSL（0.13.0，1280×720）、场景与讲稿、分幕问答、练习判分 |
 | 旁白 | 按场景合成语音（Qwen / edge-tts），音频进媒体资产，鉴权播放 |
 | 配图 | Qwen Image 主通道 + Pollinations 免费兜底，质量评分与低分重试、整堂补图与单页重生成 |
-| 教师对话 | 单 Agent 教师角色，SSE 流式答疑，按课程保存会话历史 |
+| 教师对话 | 单 Agent 教师角色，SSE 流式答疑，按课程保存会话历史；回答可固定晓晓女声播放 |
 | 导出 | PPTX 保真版与单文件 HTML，共享导出任务、体积预算、鉴权下载 |
 | 运维 | 进程内任务队列、结构化指标日志、健康与就绪检查、Docker + Nginx + frp 生产链路 |
 
@@ -68,7 +68,7 @@ teachai-agent-api/
 ├── docs/                     # roadmap 与各模块设计文档
 ├── scripts/                  # 迁移检查、依赖自检与资产清理脚本
 ├── tests/                    # pytest 用例（一 worker 一库并行）
-├── docker-compose.yml        # 本地依赖（PostgreSQL）
+├── docker-compose.yml        # 本地 API + OCR 容器
 ├── docker-compose.prod.yml   # 生产编排
 └── Dockerfile
 ```
@@ -129,6 +129,7 @@ Copy-Item .env.example .env
 | POST | `/api/v1/courses/{id}/classroom/export` | 创建课堂导出任务（pptx / html），返回 202 |
 | GET | `/api/v1/courses/{id}/classroom/exports` | 列出当前课堂版本的导出文件 |
 | GET | `/api/v1/courses/{id}/chat` | 读取教师对话会话与历史 |
+| POST | `/api/v1/courses/{id}/chat/messages/{message_id}/audio` | 生成或复用教师回答音频 |
 | POST | `/api/v1/courses/{id}/chat/messages` | 发送提问并返回完整回答 |
 | POST | `/api/v1/courses/{id}/chat/messages/stream` | SSE 流式问答（`delta` / `done` / `error`） |
 | DELETE | `/api/v1/courses/{id}/chat` | 清空当前课程的对话 |
@@ -180,6 +181,7 @@ Copy-Item .env.example .env
 - 输入上限 `CHAT_MAX_MESSAGE_CHARS=2000`，前端按 code point 计数并在超限时禁用发送，服务端同样校验。
 - 模型选择沿用全局语义：默认本地 `llama-local`，用户勾选「使用当前模型」后才用其配置，失败按既定规则同厂商重试与单次回退。
 - 流结束后一次性落库；每用户每天上限 `CHAT_DAILY_MESSAGE_LIMIT`。
+- 教师回答音频通过独立接口生成/复用，固定 `edge-tts + zh-CN-XiaoxiaoNeural`；前端支持逐条复制、自动播放、停止与浏览器拦截降级。
 - 接口、提示词与错误码见 [docs/chat.md](docs/chat.md)。
 
 ## 课堂导出
@@ -233,7 +235,7 @@ Copy-Item .env.example .env
 .\.venv\Scripts\python.exe scripts\check_extensions.py
 ```
 
-`-n N` 由 `pytest-xdist` 提供：每个 worker 首次运行时自动创建并迁移自己的 `teachai_agent_test_gwN` 库，之后复用；`-n 0` 关闭并行并使用 `TEST_DATABASE_URL` 指向的库。用例之间共享同一张测试库会互相清表，必须靠「一 worker 一库」才能并行。`--pdb`、`-x` 这类调试参数建议配合 `-n 0`。当前基线：全部用例通过、`ruff` 与 `mypy` 干净。
+`-n N` 由 `pytest-xdist` 提供：每个 worker 首次运行时自动创建并迁移自己的 `teachai_agent_test_gwN` 库，之后复用；`-n 0` 关闭并行并使用 `TEST_DATABASE_URL` 指向的库。用例之间共享同一张测试库会互相清表，必须靠「一 worker 一库」才能并行。`--pdb`、`-x` 这类调试参数建议配合 `-n 0`。当前基线：全部用例通过（含 OCR 服务结果解析测试）、`ruff` 与 `mypy` 干净。
 
 `check_migrations.py` 只允许连接名称以 `_test` 结尾的数据库。
 
@@ -247,14 +249,18 @@ Copy-Item .env.example .env
 
 ## 生产部署
 
-生产是同源容器部署：单机跑 Nginx、PostgreSQL 16 与两个容器（`network_mode: host`，`65534` / `49153`），公网入口由海外中转机的 `frps` 经 frp 把 80/443 透传到本机 Nginx，TLS 在本机终结。
+生产 Web 与 API 在 `node2` 同源部署；PaddleOCR 独立运行于 Docker 。生产 API 只调用该入口，不在 API 容器内安装 Paddle 依赖。
 
 ```bash
+# API + Web
 cp .env.production.example .env.production
 docker compose -f docker-compose.prod.yml up -d --build
+
+# 独立 OCR
+docker compose -f docker-compose.yml up -d --no-build ocr
 ```
 
-容器启动时先等待数据库，再执行 `alembic upgrade head`，最后启动 uvicorn；可用 `RUN_MIGRATIONS=0` 改为人工迁移。完整步骤、frp 与 Nginx 配置、验收清单、备份与回滚见 [docs/deployment.md](docs/deployment.md)。
+OCR 首次启动会下载 PP-OCRv5 模型，模型缓存在 Docker named volume。API 容器启动时先等待数据库，再执行 `alembic upgrade head`；可用 `RUN_MIGRATIONS=0` 改为人工迁移。完整步骤、frp 与 Nginx 配置、OCR 模型卷、验收清单、备份与回滚见 [docs/deployment.md](docs/deployment.md)。
 
 ## 文档索引
 

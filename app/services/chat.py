@@ -689,6 +689,7 @@ class ChatService:
             id=message.id,
             role=message.role,  # type: ignore[arg-type]
             content=message.content,
+            audio_media_id=message.audio_media_id,
             stage_id=message.stage_id,
             stage_title=message.stage_title,
             stage_index=message.stage_index,

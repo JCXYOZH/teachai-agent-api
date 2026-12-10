@@ -1,20 +1,22 @@
 # 生产部署
 
-单机部署：一台 CentOS 7.9 服务器（以 `node2` 示例）同时运行 Nginx、PostgreSQL 16 和两个 Docker 容器。公网入口只有海外中转机上 `frps` 的 80/443，经 frp 隧道透传到本机 Nginx；前端 49153 只听内网；后端 65534 只听 `127.0.0.1`，仅本机 Nginx 可回源。
+生产部署：CentOS 7.9 服务器（以 `node2` 示例）运行 Nginx、PostgreSQL 16、API 与 Web 两个 Docker 容器；PaddleOCR 独立运行于 Docker 。公网 Web 入口由海外中转机的 `frps` 经 frp 透传到 `node2` Nginx。
 
 ## 环境准备
 
-| 项目 | 值                                                                           |
-| --- |-----------------------------------------------------------------------------|
-| 域名 | `ai.offer.us.ci`（DNS 就绪）                                                    |
+| 项目 | 值                                                                                                |
+| --- |--------------------------------------------------------------------------------------------------|
+| 域名 | `ai.offer.us.ci`（DNS 就绪）                                                                         |
 | 证书 | Let's Encrypt，certbot 在 `node2` 签发，同步到 `/etc/nginx/certs/teachai`（`fullchain.pem`、`privkey.pem`） |
-| 生产数据库 | `teachai_agent`（PostgreSQL 16，宿主机）                                          |
-| 资产目录 | `/data/TeachAIAgent`，已执行 `chown -R 10001:10001`                             |
-| 后端端口 | `127.0.0.1:65534`（host 网络，仅本机 Nginx 可回源）                                    |
-| 前端端口 | `0.0.0.0:49153`（host 网络，不做端口映射）                                             |
-| 迁移 | 容器启动时自动执行 `alembic upgrade head`                                            |
-| llama.cpp | `http://47.120.68.25:65535/v1` ，模型 `Qwen3.6-35B-A3B`                        |
-| 公网接入 | 海外中转机 `47.243.194.102`（`frps`）→ `frp` 隧道 → `node2`（`frpc` + Nginx），见「公网接入链路」 |
+| 生产数据库 | `teachai_agent`（PostgreSQL 16，宿主机）                                                               |
+| 资产目录 | `/data/TeachAIAgent`，已执行 `chown -R 10001:10001`                                                  |
+| 后端端口 | `127.0.0.1:65534`（host 网络，仅本机 Nginx 可回源）                                                         |
+| OCR 运行位置 | 独立 Docker，监听 `127.0.0.1:8001`                                     |
+| OCR 模型 | Docker named volume `ocr_models`，挂载到 `/home/ocr/.paddlex`                                        |
+| 前端端口 | `0.0.0.0:49153`（host 网络，不做端口映射）                                                                  |
+| 迁移 | 容器启动时自动执行 `alembic upgrade head`                                                                 |
+| llama.cpp | `http://47.120.68.25:65535/v1` ，模型 `Qwen3.6-35B-A3B`                                             |
+| 公网接入 | 海外中转机 `47.243.194.102`（`frps`）→ `frp` 隧道 → `node2`（`frpc` + Nginx），见「公网接入链路」                     |
 
 ## 架构
 
@@ -28,7 +30,8 @@
                                              │
                                              ├── PostgreSQL 16   127.0.0.1:5432 (宿主机)
                                              ├── /data/TeachAIAgent (bind mount)
-                                             └── llama.cpp       http://47.120.68.25:65535/v1
+                                             ├── llama.cpp       http://47.120.68.25:65535/v1
+                                             └── OCR             http://47.120.68.25:8001
 ```
 
 同源部署是刻意选择：refresh cookie 为 `Path=/api/v1/auth`、CSRF cookie 为 `Path=/`，同源时不需要跨域放行，也不会被 SameSite 拦截。前端 `NEXT_PUBLIC_API_BASE_URL` 生产值为相对路径 `/api/v1`。
@@ -357,6 +360,40 @@ Pollinations 免费层默认按 `IMAGE_POLLINATIONS_MIN_INTERVAL_SECONDS`（默�
 11. 隧道空闲 30 分钟后仍能打开首页与 `/api/v1/health`。
 12. 上传 55 MB 文件：浏览器端直接提示超过上限且不发请求；用 `curl` 直连 API 时在读完请求体前就返回 `413 FILE_TOO_LARGE`。
 
+## OCR 服务（PaddleOCR 3.x）
+
+OCR 是独立镜像，基础环境为 Python 3.11，锁定 `paddlepaddle==3.3.1` 与 `paddleocr==3.8.0`。它不安装进 API 的 Python 3.8.9 环境，避免重型依赖和内存占用影响生成任务。生产 API 通过 `OCR_BASE_URL=http://47.120.68.25:8001` 调用本地工作站上的 OCR 服务。
+
+本地工作站部署：
+
+```bash
+docker compose -f docker-compose.yml build ocr
+docker compose -f docker-compose.yml up -d --no-build ocr
+docker compose -f docker-compose.yml logs -f ocr
+curl -fsS http://127.0.0.1:8001/health
+curl -fsS http://127.0.0.1:8001/ready
+```
+
+frp 将本地 `127.0.0.1:8001` 映射为 `47.120.68.25:8001` 后，在 `node2` 验证：
+
+```bash
+curl -fsS http://47.120.68.25:8001/health
+curl -fsS http://47.120.68.25:8001/ready
+docker compose -f docker-compose.prod.yml up -d --no-build api
+```
+
+要点：
+
+- OCR 容器只映射到本地 `127.0.0.1:8001`；frpc 必须运行在同一工作站，并单独配置 TCP remote port `8001`。
+- `docker-compose.prod.yml` 只保留 API/Web，不启动 OCR；API 环境中的 OCR 地址固定为 frp 入口。
+- 首次启动会下载 PP-OCRv5 模型，healthcheck 的 `start-period` 为 10 分钟；模型缓存在 named volume `ocr_models`，重建容器不会重新下载。
+- Paddle 3.3.1 在部分 CPU/PIR 组合下会触发 oneDNN 指令错误，因此 OCR 默认 `OCR_ENABLE_MKLDNN=0`，使用普通 CPU 推理。
+- 建议至少 2 核 CPU、4 GB 内存；服务内部串行执行预测，避免并发推理把内存打满。
+- 服务只接受 `.png`、`.jpg`、`.jpeg`、`.webp`，再次校验文件格式和 25 MP 像素上限，并统一按 EXIF 方向转成 PNG 后识别。
+- 图片上传同步等待 OCR。OCR 或 frp 不可用时，上传返回 `503 OCR_UNAVAILABLE`；文档上传不受影响。
+- OCR 入口没有用户鉴权，生产环境应通过 frps 安全组、防火墙或内网隧道限制来源，仅允许 `node2` 访问。
+- 模型卷不参与业务备份，模型可重新下载；数据库与 `/data/TeachAIAgent` 仍必须同时备份。
+
 ## 升级与回滚
 
 ```bash
@@ -376,7 +413,7 @@ docker compose -f docker-compose.prod.yml ps
 
 ## 日志
 
-- 容器：`docker compose -f docker-compose.prod.yml logs --tail 200 api`，json-file 驱动已限制为 10 MB × 5。
+- 容器：`docker compose -f docker-compose.prod.yml logs --tail 200 api` 与 `docker compose -f docker-compose.prod.yml logs --tail 200 ocr`，json-file 驱动已限制为 10 MB × 5。
 - Nginx：`/usr/local/nginx/logs/access.log`、`error.log`。
 - 后端每个请求都有 `request_id`，可与 `app.core.middleware` 日志对应。
 - 模型调用与生成任务的耗时/失败率由 `app/core/metrics.py` 在进程内计数：每次调用写一条 `llm_call_completed provider=... model=... outcome=ok|empty|timeout|error duration_ms=...`，每次任务结束写一条 `generation_job_finished job_id=... kind=... outcome=... duration_ms=...`；并按 `METRICS_SNAPSHOT_SECONDS`（默认 300 秒，0 关闭）输出聚合行 `metrics_snapshot group=llm|generation_job key=... calls=... failures=... failure_rate=... avg_ms=... max_ms=...`。计数随进程重启清零，副本之间不聚合，跨实例统计按日志行以 `key` 分组。

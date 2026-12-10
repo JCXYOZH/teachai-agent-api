@@ -23,3 +23,4 @@ requirements-dev.txt
 .gitattributes
 .gitignore
 README.md
+ocr_service

@@ -8,6 +8,8 @@
 | --- | --- | --- |
 | GET | `/api/v1/courses/{course_id}/chat` | 读取本课程对话历史与今日剩余次数 |
 | POST | `/api/v1/courses/{course_id}/chat/messages` | 提问并同步返回教师回答 |
+| POST | `/api/v1/courses/{course_id}/chat/messages/stream` | 提问并以 SSE 逐字返回教师回答 |
+| POST | `/api/v1/courses/{course_id}/chat/messages/{message_id}/audio` | 生成或复用教师回答音频 |
 | DELETE | `/api/v1/courses/{course_id}/chat` | 清空本课程对话（软清空） |
 
 提问请求示例：
@@ -31,6 +33,7 @@
     "id": "a1...",
     "role": "user",
     "content": "为什么说间隔趋于零时得到瞬时变化率？",
+    "audio_media_id": null,
     "stage_index": 1,
     "stage_title": "函数的极限",
     "scene_title": "检查理解",
@@ -40,6 +43,7 @@
     "id": "a2...",
     "role": "assistant",
     "content": "因为平均变化率的分母在缩短……",
+    "audio_media_id": null,
     "stage_index": 1,
     "stage_title": "函数的极限",
     "provider_id": "llama-local",
@@ -73,6 +77,17 @@
 - 其他 Provider 故障：`502 CHAT_PROVIDER_ERROR`。
 - 回答上限 `CHAT_MAX_TOKENS`（默认 1,500 tokens），不复用 `generation_jobs`，不会与课堂/旁白/配图任务互斥。
 
+## 教师回答音频
+
+- SSE `done` 后，前端调用 `POST /api/v1/courses/{course_id}/chat/messages/{message_id}/audio`。
+- 只允许 assistant 消息生成音频；用户消息返回 `422 CHAT_AUDIO_NOT_AVAILABLE`。
+- 固定使用 `edge-tts` 与 `zh-CN-XiaoxiaoNeural`，语速 1.0，不复用课堂旁白的用户级 TTS 配置。
+- Markdown 标题、列表、链接与代码块先清洗为朗读文本；常见 LaTeX 公式转换为中文口播。
+- 超过 `TTS_MAX_TEXT_CHARS` 时按句切块合成，去掉后续分块的 ID3 头后拼接为单个 MP3。
+- 音频按 `provider + model + voice + speed + text` 计算内容哈希并复用；媒体文件走鉴权 `/api/v1/media/{id}/content`。
+- 返回字段包含 `media_id`、`content_url`、`duration_ms`、`voice` 与 `created`；重复请求 `created=false`。
+- 浏览器自动播放被拦截时，前端降级为“点击播放”，不把播放策略错误当成生成失败。
+
 ## 限额与持久化
 
 - 单条消息清洗后最多 2,000 字符，空内容返回 `422 VALIDATION_ERROR`。
@@ -88,6 +103,8 @@
 
 教师回答按安全的 Markdown 子集渲染：标题、有序/无序列表、加粗、斜体、行内代码、代码块、引用与 http(s) 链接；不渲染内嵌 HTML，链接强制 `noopener noreferrer`。
 
+每条教师回答下方提供“复制”和“播放语音 / 停止播放”。新完成的回答自动播放；历史回答手动播放；同一时间只播放一条回答音频。复制使用 Clipboard API，在非 HTTPS 环境回退到 `execCommand`。
+
 ## 配置
 
 | 变量 | 默认 | 说明 |
@@ -98,3 +115,6 @@
 | `CHAT_GENERATION_TIMEOUT_SECONDS` | 180 | 单次回答超时 |
 | `CHAT_MAX_TOKENS` | 1500 | 回答 token 上限 |
 | `CHAT_DAILY_MESSAGE_LIMIT` | 200 | 每用户每日提问次数 |
+| `TTS_GENERATION_TIMEOUT_SECONDS` | 120 | 每个朗读分块的合成超时 |
+| `TTS_MAX_TEXT_CHARS` | 6000 | 单个 TTS 分块字符上限 |
+| `TTS_MAX_AUDIO_BYTES` | 20 MB | 回答音频总大小上限 |

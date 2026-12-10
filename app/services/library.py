@@ -30,7 +30,12 @@ from app.schemas.library import (
     SearchResponse,
 )
 from app.services.extraction import ExtractionError, extract_document
-from app.services.storage import ALLOWED_FILE_TYPES, LocalAssetStorage
+from app.services.image_ocr import extract_image_document
+from app.services.storage import (
+    ALLOWED_FILE_TYPES,
+    IMAGE_FILE_TYPES,
+    LocalAssetStorage,
+)
 
 
 def _escape_like(value: str) -> str:
@@ -309,7 +314,7 @@ class LibraryService:
             raise AppError(
                 415,
                 "UNSUPPORTED_FILE_TYPE",
-                "Only PDF, DOCX, PPTX, Markdown and TXT files are supported",
+                "Only PDF, DOCX, PPTX, Markdown, TXT and common image files are supported",
             )
         await self._validate_course_reference(owner_id, course_id)
         folder_name = await self._validate_folder_reference(owner_id, folder_id)
@@ -324,24 +329,43 @@ class LibraryService:
                 extension=extension,
                 upload=upload,
             )
-            try:
-                extracted = await asyncio.wait_for(
-                    run_in_threadpool(
-                        extract_document,
-                        pending.temp_path,
-                        extension,
-                        self.settings.asset_max_extracted_chars,
-                    ),
-                    timeout=self.settings.asset_parse_timeout_seconds,
-                )
-            except asyncio.TimeoutError as exc:
-                raise AppError(
-                    422,
-                    "FILE_PARSE_TIMEOUT",
-                    "The document took too long to parse",
-                ) from exc
-            except ExtractionError as exc:
-                raise AppError(422, "FILE_PARSE_FAILED", str(exc)) from exc
+            if extension in IMAGE_FILE_TYPES:
+                try:
+                    extracted = await asyncio.wait_for(
+                        extract_image_document(
+                            pending.temp_path,
+                            extension,
+                            self.settings.asset_max_extracted_chars,
+                            self.settings,
+                            ALLOWED_FILE_TYPES[extension],
+                        ),
+                        timeout=self.settings.ocr_timeout_seconds,
+                    )
+                except asyncio.TimeoutError as exc:
+                    raise AppError(
+                        504,
+                        "OCR_TIMEOUT",
+                        "Image recognition timed out",
+                    ) from exc
+            else:
+                try:
+                    extracted = await asyncio.wait_for(
+                        run_in_threadpool(
+                            extract_document,
+                            pending.temp_path,
+                            extension,
+                            self.settings.asset_max_extracted_chars,
+                        ),
+                        timeout=self.settings.asset_parse_timeout_seconds,
+                    )
+                except asyncio.TimeoutError as exc:
+                    raise AppError(
+                        422,
+                        "FILE_PARSE_TIMEOUT",
+                        "The document took too long to parse",
+                    ) from exc
+                except ExtractionError as exc:
+                    raise AppError(422, "FILE_PARSE_FAILED", str(exc)) from exc
 
             await run_in_threadpool(self.storage.finalize, pending)
             status = "ready" if extracted.text else "empty"
