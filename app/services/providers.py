@@ -540,12 +540,18 @@ class ProviderConfigService:
     ) -> ProviderView:
         resolved = self._resolve(spec, config)
         has_stored_key = bool(config is not None and config.encrypted_api_key)
-        if has_stored_key and config is not None:
-            api_key_hint = _hint_from_last4(config.api_key_last4)
-        elif resolved.api_key_source == "environment":
+        use_environment_key = (
+            resolved.api_key_source == "environment" and resolved.api_key is not None
+        )
+        if use_environment_key:
             api_key_hint = _environment_key_hint(resolved.api_key)
+        elif has_stored_key and config is not None:
+            api_key_hint = _hint_from_last4(config.api_key_last4)
         else:
             api_key_hint = _secret_hint(resolved.api_key)
+        api_key_source = resolved.api_key_source
+        if has_stored_key and not use_environment_key:
+            api_key_source = "user"
         return ProviderView(
             id=spec.id,
             label=spec.label,
@@ -559,8 +565,8 @@ class ProviderConfigService:
             configured=config is not None,
             api_key_configured=has_stored_key or resolved.api_key is not None,
             api_key_hint=api_key_hint,
-            api_key_source=("user" if has_stored_key else resolved.api_key_source),  # type: ignore[arg-type]
-            api_key_readable=not resolved.credential_unreadable,
+            api_key_source=api_key_source,  # type: ignore[arg-type]
+            api_key_readable=not resolved.credential_unreadable or use_environment_key,
             base_url=resolved.base_url,
             default_model=resolved.default_model,
             is_default=bool(config and config.is_default),

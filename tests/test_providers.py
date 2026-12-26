@@ -537,9 +537,10 @@ async def _store_unreadable_key(user_id: str, provider_id: str) -> None:
 
 
 async def test_unreadable_stored_key_degrades_provider_listing(
-    client: AsyncClient,
+    client: AsyncClient, monkeypatch: Any
 ) -> None:
     headers, user_id = await register_user(client, "unreadable-list@example.com")
+    monkeypatch.setattr(settings, "openai_api_key", None)
     await _store_unreadable_key(user_id, "openai")
 
     response = await client.get(PROVIDER_PATH, headers=headers)
@@ -566,3 +567,36 @@ async def test_unreadable_stored_key_asks_for_reentry_before_use(
 
     assert response.status_code == 422, response.text
     assert response.json()["error"]["code"] == "PROVIDER_KEY_UNREADABLE"
+
+
+async def test_unreadable_stored_key_falls_back_to_environment_key(
+    client: AsyncClient, monkeypatch: Any
+) -> None:
+    headers, user_id = await register_user(client, "unreadable-env@example.com")
+    monkeypatch.setattr(settings, "openai_api_key", "sk-operator-env-9999")
+    await _store_unreadable_key(user_id, "openai")
+
+    listing = await client.get(PROVIDER_PATH, headers=headers)
+
+    assert listing.status_code == 200, listing.text
+    openai = {item["id"]: item for item in listing.json()}["openai"]
+    assert openai["api_key_configured"] is True
+    assert openai["api_key_source"] == "environment"
+    assert openai["api_key_readable"] is True
+    assert openai["api_key_hint"] == "****"
+    assert "9999" not in listing.text
+
+    sent = []
+
+    async def fake_probe(
+        base_url: str, api_key: str, model: str, timeout: float, **kwargs: Any
+    ) -> ProbeResult:
+        sent.append((base_url, api_key))
+        return ProbeResult(True, "ok", [])
+
+    monkeypatch.setattr(provider_service, "_probe_openai", fake_probe)
+    tested = await client.post(
+        f"{PROVIDER_PATH}/openai/test", headers=headers, json={}
+    )
+    assert tested.status_code == 200, tested.text
+    assert sent == [("https://api.openai.com/v1", "sk-operator-env-9999")]
